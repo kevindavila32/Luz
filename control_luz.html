@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Control de luz IoT</title>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<style>
+  :root {
+    --fondo: #14202b;
+    --panel: #1d2e3c;
+    --texto: #e8eef3;
+    --suave: #8ea3b3;
+    --luz: #ffc83d;
+    --ok: #5fd08a;
+    --error: #ff7a6b;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--fondo);
+    color: var(--texto);
+    font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  main { width: 100%; max-width: 360px; text-align: center; }
+  h1 { font-size: 1.4rem; margin: 0 0 4px; font-weight: 600; }
+  .sub { color: var(--suave); margin: 0 0 28px; font-size: .95rem; }
+  .foco {
+    width: 120px; height: 120px; margin: 0 auto 28px;
+    border-radius: 50%;
+    background: #2a3c4b;
+    transition: background .3s, box-shadow .3s;
+  }
+  .foco.on { background: var(--luz); box-shadow: 0 0 60px 16px rgba(255, 200, 61, .45); }
+  .interruptor {
+    width: 100%; padding: 22px; border: 0; border-radius: 14px;
+    font: inherit; font-size: 1.3rem; font-weight: 700;
+    background: var(--panel); color: var(--texto);
+    cursor: pointer; transition: background .2s, color .2s;
+  }
+  .interruptor.on { background: var(--luz); color: #2b2100; }
+  .interruptor:disabled { opacity: .5; cursor: not-allowed; }
+  .interruptor:focus-visible { outline: 3px solid var(--texto); outline-offset: 3px; }
+  .estado { margin-top: 22px; display: grid; gap: 6px; color: var(--suave); font-size: .95rem; }
+  .estado span::before {
+    content: ""; display: inline-block; width: 9px; height: 9px;
+    border-radius: 50%; margin-right: 8px; background: var(--suave);
+  }
+  .estado .ok::before { background: var(--ok); }
+  .estado .mal::before { background: var(--error); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Luz de la sala</h1>
+  <p class="sub">Control remoto con ESP32</p>
+  <div class="foco" id="foco" aria-hidden="true"></div>
+  <button class="interruptor" id="boton" disabled>Conectando…</button>
+  <div class="estado">
+    <span id="e-internet">Servidor: conectando</span>
+    <span id="e-esp32">ESP32: sin información</span>
+  </div>
+</main>
+
+<script>
+  // Debe ser IGUAL al prefijo del código del ESP32
+  const PREFIJO = "kd-luz-7x3q";
+  const T_CMD = PREFIJO + "/cmd";
+  const T_ESTADO = PREFIJO + "/estado";
+  const T_ONLINE = PREFIJO + "/online";
+
+  const boton = document.getElementById("boton");
+  const foco = document.getElementById("foco");
+  const eInternet = document.getElementById("e-internet");
+  const eEsp32 = document.getElementById("e-esp32");
+  let encendido = false;
+  let esp32Activo = false;
+
+  function pintar() {
+    foco.classList.toggle("on", encendido);
+    boton.classList.toggle("on", encendido);
+    boton.textContent = encendido ? "Apagar luz" : "Encender luz";
+    boton.disabled = !(cliente.connected && esp32Activo);
+    if (!esp32Activo && cliente.connected) boton.textContent = "ESP32 sin conexión";
+  }
+
+  const cliente = mqtt.connect("wss://broker.hivemq.com:8884/mqtt", {
+    clientId: "web-" + Math.random().toString(16).slice(2, 10),
+    reconnectPeriod: 3000
+  });
+
+  cliente.on("connect", () => {
+    eInternet.textContent = "Servidor: conectado";
+    eInternet.className = "ok";
+    cliente.subscribe([T_ESTADO, T_ONLINE]);
+    pintar();
+  });
+  cliente.on("close", () => {
+    eInternet.textContent = "Servidor: sin conexión";
+    eInternet.className = "mal";
+    boton.disabled = true;
+  });
+  cliente.on("message", (tema, datos) => {
+    const msg = datos.toString();
+    if (tema === T_ESTADO) encendido = (msg === "ON");
+    if (tema === T_ONLINE) {
+      esp32Activo = (msg === "online");
+      eEsp32.textContent = esp32Activo ? "ESP32: conectado" : "ESP32: sin conexión";
+      eEsp32.className = esp32Activo ? "ok" : "mal";
+    }
+    pintar();
+  });
+
+  boton.addEventListener("click", () => {
+    cliente.publish(T_CMD, encendido ? "OFF" : "ON");
+  });
+</script>
+</body>
+</html>
